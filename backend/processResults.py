@@ -78,6 +78,9 @@ if __name__ == "__main__":
     for fasta_file in glob(args.fasta_path + '/*'): # This only works because we know this directory only has input fastas!
         # Each record has a dictionary of associated values.
         res = {
+            # "ok", or "no_reads" when no filtered reads aligned to this reference
+            # (no consensus or pairwise alignment is produced for it).
+            "status": "ok",
             "input_fasta_name": "",
             "input_fasta_seq": "",
             "sequencing_cov": 0,
@@ -122,8 +125,14 @@ if __name__ == "__main__":
         else:
             res["input_fasta_name"] = fasta_fname
 
-        # Store the precomputed sequencing coverage.
-        res["sequencing_cov"] = seq_coverages[seqname]
+        # Store the precomputed sequencing coverage. A reference with no reads in the
+        # filtered alignment has no entry in seq_coverages and no consensus/alignment
+        # files: report it with zero coverage instead of failing the whole run.
+        res["sequencing_cov"] = seq_coverages.get(seqname, 0)
+        if res["sequencing_cov"] == 0:
+            res["status"] = "no_reads"
+            ret.append(res)
+            continue
 
         # Get the consensus sequence filename and sequence.
         #sys.stderr.write("%s\n" % (glob(args.consensus_path + '/' + fasta_fname_root + '*.fasta')));
@@ -198,22 +207,23 @@ if __name__ == "__main__":
                             res["pairwise_algn_stats"]["mismatch_count"] += len(matches)
                         line = re.sub('\.', nucColors['.'], line)
                     else:
-                        lineLen = len(line)
-                        label = "Seq " + str(whichSeq)
-                        replPat = fields[0]
-                        line = re.sub(replPat, label, line)
-                        lineLenDiff = lineLen - len(line)
-                        if lineLenDiff > 0:
-                            # Handle cases that change the line length
-                            replPat = label
-                            label = label + ' ' * lineLenDiff
-                            line = re.sub(replPat, label, line)
+                        # Sequence line: "<name> <start> <sequence> <end>". Parse it explicitly
+                        # rather than splitting on "( ) /", which picks the wrong field when the
+                        # name contains those characters.
+                        seq_line = re.match(r'^(\S+)(\s+\d+\s+)(\S+)(.*)$', line, re.DOTALL)
+                        if not seq_line:
+                            res["pairwise_algn_seq"] = res["pairwise_algn_seq"] + re.sub('\n', '<br/>', line)
+                            continue
+                        seq_label, seq_pos, seq_str, seq_rest = seq_line.groups()
+                        # Replace the (truncated) sequence name with "Seq 1"/"Seq 2", padded to
+                        # keep the columns aligned.
+                        label = ("Seq " + str(whichSeq)).ljust(len(seq_label))
                         # Add color codes to sequence string and count stretches of mismatches/gaps
                         _line = ""
                         consecutive_errs = 0
-                        #sys.stderr.write("%s\n" % fields[2])
-                        for nuc in fields[2]:         
-                            _line = _line + nucColors[nuc]
+                        for nuc in seq_str:
+                            # Ambiguity codes (IUPAC, e.g. Y, R, h) are shown uncolored.
+                            _line = _line + nucColors.get(nuc, nuc)
                             # Also check for runs of gaps and/or mismatches
                             if nuc in ['.', '-'] and last_nuc[whichSeq] in ['.', '-']:
                                 consecutive_errs += 1
@@ -221,8 +231,7 @@ if __name__ == "__main__":
                                 gap_count += 1
                                 #sys.stderr.write("nuc: %s, last_nuc: %s, gap_count: %d\n" % (nuc, last_nuc[whichSeq], gap_count))
                             last_nuc[whichSeq] = nuc
-                        replPat = fields[2]
-                        line = re.sub(replPat, _line, line)
+                        line = label + seq_pos + _line + seq_rest
                         if consecutive_errs > longest_err_run:
                             longest_err_run = consecutive_errs
                         if whichSeq == 2:
