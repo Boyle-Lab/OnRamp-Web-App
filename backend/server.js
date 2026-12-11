@@ -8,7 +8,9 @@ const fsPromises = require('node:fs/promises');
 const path = require('path');
 const compression = require('compression');
 const {PythonShell} = require('python-shell');
-const { exec } = require('child_process');
+// Run external commands with execFile and argument arrays, never through a shell:
+// file names, session names and options come from the client.
+const { execFile } = require('child_process');
 const yaml = require('js-yaml');
 
 const API_PORT = 3001;
@@ -247,7 +249,7 @@ prepareResults = async function(req, res) {
     // code the list of files to include in the download. This is mainly
     // to avoid including various versions of files that were uploaded by
     // the user.
-    let fileList = ["filtered_alignment.bam*", "consensus_sequences", "combined_ref_seqs.fasta", "rotated_reference.fasta", "consensus_probs.hdf", "restriction_enzyme_cut_sites.yaml", "run_params.json", "pipelineProcess.err", "medaka_log.txt"];
+    let fileList = ["filtered_alignment.bam", "filtered_alignment.bam.bai", "consensus_sequences", "combined_ref_seqs.fasta", "rotated_reference.fasta", "consensus_probs.hdf", "restriction_enzyme_cut_sites.yaml", "run_params.json", "pipelineProcess.err", "medaka_log.txt"];
     if (scope == "consensus") {
 	fileList = ["consensus_sequences", "restriction_enzyme_cut_sites.yaml", "run_params.json", "pipelineProcess.err", "medaka_log.txt"];
     }
@@ -259,7 +261,8 @@ prepareResults = async function(req, res) {
     
     // Tar up the results for download.
     let now = new Date();
-    const sanitizedSessionName = sessionName.replaceAll(" ", "_") // No spaces allowed in file name!
+    // Only safe characters in the file name (no spaces, quotes, slashes, etc.).
+    const sanitizedSessionName = String(sessionName).replace(/[^A-Za-z0-9._-]/g, "_");
     const outFile = 'OnRamp-Results-for_'
 	  + sanitizedSessionName + '_'
 	  + days[now.getDay()] + '_'
@@ -270,12 +273,9 @@ prepareResults = async function(req, res) {
 	  + now.getMinutes() + '-'
 	  + now.getSeconds()
 	  + '.tar.gz';
-    // Build the args string for the external script.
-    let cmdArgs = destPath + outFile + ' ' + resultsPath;
-    // Add the files, separated by spaces.
-    cmdArgs = cmdArgs + ' ' + fileList.join(' ');
-    cmdArgs = cmdArgs + ' ' + destPath
-    console.error("prepareResults: " + cmdArgs);
+    // Args for the external script: output file, results dir, files..., log dir.
+    const cmdArgs = [destPath + outFile, resultsPath, ...fileList, destPath];
+    console.error("prepareResults: " + cmdArgs.join(' '));
     try {
 	let pid_line = await runPrepareDownload(cmdArgs, destPath);
 	res.set('Content-Type', 'application/json');
@@ -298,7 +298,7 @@ prepareResults = async function(req, res) {
 runPrepareDownload = function(cmdArgs) {
     //console.error(cmdArgs);
     return new Promise((resolve, reject) => {
-        exec('./runPrepareDownload.sh ' + cmdArgs, (err, stdout, stderr) => {
+        execFile('./runPrepareDownload.sh', cmdArgs, (err, stdout, stderr) => {
             if (err) {
                 console.error(new Date() + 'runPrepareDownload: ' + err);
                 reject(err);
@@ -556,7 +556,7 @@ handleGzipped = async function (files, path) {
 	});
     } else {
 	return new Promise((resolve, reject) => {
-	    exec(_cmdArgs.join(' '), (err, stdout, stderr) => {
+	    execFile(_cmdArgs[0], _cmdArgs.slice(1), (err, stdout, stderr) => {
 		if (err) {
 		    console.error(new Date() + ': ' + err);
 		    reject(err);
@@ -590,35 +590,26 @@ handleRenamed = function(path) {
     });
 }
 
-catFastaFiles = function(_refFiles, refPath, outPath) {
+catFastaFiles = async function(_refFiles, refPath, outPath) {
     // Combine reference sequence files into a single fasta for display
-    // in the IGV component.
-    const filesToCat = ["cat"];
-    // Append the refPath to all files.
-    _refFiles.forEach(function (filename) {
-        filesToCat.push(refPath + filename);
-    });
-    // Add a redirect to the combined output fasta. This must go into the results
+    // in the IGV component. The combined file must go into the results
     // directory or it will crash medaka!
-    filesToCat.push('>');
-    filesToCat.push(outPath + 'combined_ref_seqs.fasta');
-    // Combine files with cat.
-    return new Promise((resolve, reject) => {
-	exec(filesToCat.join(' '), (err, stdout, stderr) => {
-            if (err) {
-		console.error(new Date() + ': ' + err);
-		reject(err);
-            } else {
-		resolve();
-	    }
-	});
-    });
+    try {
+	const contents = [];
+	for (const filename of _refFiles) {
+	    contents.push(await fsPromises.readFile(refPath + filename));
+	}
+	await fsPromises.writeFile(outPath + 'combined_ref_seqs.fasta', Buffer.concat(contents));
+    } catch(err) {
+	console.error(new Date() + ': ' + err);
+	throw err;
+    }
 }
 
 runPlasmidSeq = function(cmdArgs) {
     // Run the bulkPlasmidSeq pipeline with given cmdArgs.
     return new Promise((resolve, reject) => {
-	exec('./runPipelineBackground.sh ' + cmdArgs.join(' '), (err, stdout, stderr) => {
+	execFile('./runPipelineBackground.sh', cmdArgs.map(String), (err, stdout, stderr) => {
             if (err) {
 		console.error(new Date() + ': ' + err);
 		reject(err);
@@ -1090,7 +1081,7 @@ runCheckForFast5 = function(serverId, fileName) {
     //console.error(readPath);
     let readPath = '/tmp/' + serverId + '/' + fileName;
     return new Promise((resolve, reject) => {
-        exec('./checkForFast5.sh ' + readPath, (err, stdout, stderr) => {
+        execFile('./checkForFast5.sh', [readPath], (err, stdout, stderr) => {
 	    // Note we are calling an error a success here, since it means
 	    // h5dump could not read the file, so we know it is not .fast5
 	    // TO-DO: Maybe would be better to have the script exit 0 when
