@@ -115,11 +115,33 @@ router.post('/checkformat', (req, res) => {
     return;
 });
 
+// Server IDs are random numbers (see StartRunWrapper.js); they name folders in /tmp.
+isValidServerId = function(serverId) {
+    return typeof serverId === 'string' && /^[0-9]+$/.test(serverId);
+}
+
+// A file name without any directory part, so it cannot point outside its folder.
+isPlainFileName = function(fileName) {
+    return typeof fileName === 'string' &&
+	fileName !== '.' && fileName !== '..' &&
+	!fileName.includes('\0') &&
+	path.basename(fileName) === fileName;
+}
+
 // This is our user file delete method.
 router.delete('/delete', (req, res) => {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
     const { serverId, fileName } = req.query;    
     console.error(new Date() + ' (' + reqIp + '): ' + 'delete serverId: ' + serverId + ' fileName: ' + fileName);
+    // Only delete inside /tmp/<serverId>: serverId must be a number (as generated
+    // by the client) and fileName a plain file name, without any path.
+    if (!isValidServerId(serverId) ||
+	(fileName && !isPlainFileName(fileName))) {
+	console.error(new Date() + ': delete refused: invalid serverId or fileName');
+	res.set('Content-Type', 'application/json');
+	res.status(400).json({ message: 'Invalid serverId or fileName.' });
+	return;
+    }
     let _filePath = '/tmp/' + serverId;
     if (fileName) {
 	_filePath = _filePath + '/' + fileName;
