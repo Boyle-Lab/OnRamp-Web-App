@@ -121,6 +121,10 @@ router.post('/checkformat', (req, res) => {
         res.status(400).json({ message: 'An unknown error occured. Please check the file type and extensions for all your files and retry. If this problem persists, please contact the development team for assistance.' });
         return;
     }
+    if (!isValidServerId(serverId) || !isPlainFileName(fileName)) {
+	refuseInvalid(res, 'serverId or fileName');
+	return;
+    }
 
     verifyFile(res, serverId, fileName, fileFormat, '/tmp/' + serverId);
     return;
@@ -141,13 +145,25 @@ isPlainFileName = function(fileName) {
 
 // Results are read from /tmp/<serverId>, where serverId is a numeric run ID or one
 // of the bundled example folders.
-const EXAMPLE_SERVER_IDS = ['example_results', 'example_data'];
+const EXAMPLE_SERVER_IDS = ['example_results', 'example_data', 'example_references'];
 isResultServerId = function(serverId) {
     return isValidServerId(serverId) || EXAMPLE_SERVER_IDS.includes(serverId);
 }
 
 // Content types the client requests from /getResult.
 const RESULT_CONTENT_TYPES = ['application/octet-stream', 'text/plain'];
+
+// An array of plain file names (see isPlainFileName).
+isPlainFileNameList = function(fileNames) {
+    return Array.isArray(fileNames) && fileNames.every(isPlainFileName);
+}
+
+// Reply 400 to a request whose IDs or file names failed validation.
+refuseInvalid = function(res, what) {
+    console.error(new Date() + ': request refused: invalid ' + what);
+    res.set('Content-Type', 'application/json');
+    res.status(400).json({ message: 'Invalid ' + what + '.' });
+}
 
 // This is our user file delete method.
 router.delete('/delete', (req, res) => {
@@ -299,6 +315,10 @@ prepareResults = async function(req, res) {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
     const { serverId, scope, sessionName } = req.body;
     console.error(new Date() + ' (' + reqIp + '): ' + 'prepareResults ' + serverId + ' ' + scope + ' ' + sessionName);
+    if (!isResultServerId(serverId)) {
+	refuseInvalid(res, 'serverId');
+	return;
+    }
     const resultsPath = '/tmp/' + serverId;
 
     // The following array will eventually be replaced by a file
@@ -372,6 +392,10 @@ router.post('/checkDownloadPrepJob', (req, res) => {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
     const { serverId, serverPID, fileName } = req.body;
     console.error(new Date() + ' (' + reqIp + '): ' + 'checkDownloadPrepJob ' + serverId + ' ' + serverPID + ' ' + fileName);
+    if (!isValidServerId(serverId) || !isPlainFileName(fileName)) {
+	refuseInvalid(res, 'serverId or fileName');
+	return;
+    }
 
     // Check for the PID of the pipeline process.
     try {
@@ -457,6 +481,10 @@ router.post('/checkJob', (req, res) => {
     res.set('Content-Type', 'application/json');
     const { refServerId, resServerId, serverPID } = req.body;
     console.error(new Date() + ' (' + reqIp + '): ' + 'checkJob refServerId: ' + refServerId+ ' serverPid: ' + serverPID);
+    if (!isResultServerId(refServerId) || !isResultServerId(resServerId)) {
+	refuseInvalid(res, 'refServerId or resServerId');
+	return;
+    }
 
     // Check for the PID of the pipeline process.
     try {
@@ -479,6 +507,10 @@ router.post('/processCachedData', (req, res) => {
 
     const { resServerId, refServerId, refFile, name } = req.body;
     console.error(new Date() + ' (' + reqIp + '): ' + 'processCachedData ' + resServerId+ ' ' + refServerId + ' ' + refFile + ' ' + name);
+    if (!isResultServerId(refServerId) || !isResultServerId(resServerId)) {
+	refuseInvalid(res, 'refServerId or resServerId');
+	return;
+    }
 
     // Get locations of data on the server.
     const refPath = '/tmp/' + refServerId + '/';
@@ -513,6 +545,10 @@ router.post('/findREOffsets', (req, res) => {
 
     const { serverId, fastaREStr } = req.body;
     console.error(new Date() + ' (' + reqIp + '): ' + 'findREOffsets ' + serverId + ' ' + fastaREStr);
+    if (!isValidServerId(serverId)) {
+	refuseInvalid(res, 'serverId');
+	return;
+    }
     
     let options = {
         mode: 'text',
@@ -711,6 +747,14 @@ runAnalysis = async function(req, res) {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
     const { readFiles, readServerId, refFiles, refServerId, fastaREData, options } = req.body;
     console.error(new Date() + ' (' + reqIp + '): ' + 'processData refServerId: ' + refServerId + ' readServerId: ' + readServerId);
+    // Uploaded files live directly in /tmp/<readServerId> and /tmp/<refServerId>.
+    if (!isValidServerId(readServerId) || !isValidServerId(refServerId) ||
+	!isPlainFileNameList(readFiles) || !isPlainFileNameList(refFiles) ||
+	!fastaREData || typeof fastaREData !== 'object' ||
+	!isPlainFileNameList(Object.keys(fastaREData))) {
+	refuseInvalid(res, 'server IDs or file names');
+	return;
+    }
 
     // Get locations of data on the server.
     const readPath = '/tmp/' + readServerId + '/';
