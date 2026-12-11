@@ -43,6 +43,10 @@ function ResultsTable(props) {
     const { classes, names, rows, handleInfoClick, sessionName } = props;
     
     const checkQuality = (gapCount, mismatchCount, seqDepth, seqLen, longestErrRun) => {
+	if (!(seqLen > 0)) {
+	    // Empty alignment: nothing to judge (and errsPerKb would be NaN).
+	    return('poor');
+	}
 	const errsPerKb = (gapCount + mismatchCount) / (seqLen / 1000);
 	if (errsPerKb <= 1 && longestErrRun <= 2 && seqDepth >= 100) {
 	    return('good');

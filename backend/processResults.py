@@ -256,7 +256,10 @@ if __name__ == "__main__":
                     res["pairwise_algn_seq"] = res["pairwise_algn_seq"] + line
             #sys.stderr.write("%s" % res["pairwise_algn_seq"])
             #sys.stderr.write("%s\n" % res["pairwise_algn_stats"]["mismatch_count"])
-            res["pairwise_algn_stats"]["mismatch_pct"] = (res["pairwise_algn_stats"]["mismatch_count"] / res["pairwise_algn_stats"]["length"]) * 100
+            # Length is 0 when needle reports an empty alignment or the alignment file
+            # has no "# Length" line (e.g. empty or truncated needle output).
+            if res["pairwise_algn_stats"]["length"] > 0:
+                res["pairwise_algn_stats"]["mismatch_pct"] = (res["pairwise_algn_stats"]["mismatch_count"] / res["pairwise_algn_stats"]["length"]) * 100
             res["pairwise_algn_stats"]["longest_err_run"] = longest_err_run
             res["pairwise_algn_stats"]["gaps_count"] = gap_count
 
