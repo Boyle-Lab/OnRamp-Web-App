@@ -42,6 +42,22 @@ nucColors = {
     'n': 'n'
 }
 
+def find_pipeline_output(consensus_path, name, suffix):
+    """Return the path of the pipeline output file for reference `name`, named
+    <name>_<n><suffix> (e.g. "<name>_0_consensus.fasta", "<name>_0.txt").
+    Matches the name exactly: a glob on name + '*' also matched other references
+    whose names start with this one, and broke on names containing [ ] * ?."""
+    pattern = re.compile(re.escape(name) + r'_(\d+)' + re.escape(suffix) + '$')
+    matches = []
+    for fname in os.listdir(consensus_path):
+        m = pattern.match(fname)
+        if m:
+            matches.append((int(m.group(1)), fname))
+    if not matches:
+        raise FileNotFoundError("No %s file found for reference %s in %s" %
+                                (suffix, name, consensus_path))
+    return os.path.join(consensus_path, min(matches)[1])
+
 if __name__ == "__main__":
     # Intersect two sets of input intervals and return the result.
     parser = argparse.ArgumentParser(description='Python handle for medaka model list retrieval.')
@@ -135,8 +151,7 @@ if __name__ == "__main__":
             continue
 
         # Get the consensus sequence filename and sequence.
-        #sys.stderr.write("%s\n" % (glob(args.consensus_path + '/' + fasta_fname_root + '*.fasta')));
-        consensus_seq_fname = glob(args.consensus_path + '/' + fasta_fname_root + '*.fasta')[0] # SHOULD only return one file!
+        consensus_seq_fname = find_pipeline_output(args.consensus_path, fasta_fname_root, '_consensus.fasta')
         #sys.stderr.write("%s\n" % consensus_seq_fname)
         f = open(consensus_seq_fname, 'r')
         res["consensus_name"] = os.path.basename(consensus_seq_fname)
@@ -146,7 +161,7 @@ if __name__ == "__main__":
         #sys.stderr.write("%s\n" % res["consensus_seq"])
 
         # Process the pairwise alignment. We need the summary stats and the alignment string.
-        pw_algn_seq_fname = glob(args.consensus_path + '/' + fasta_fname_root + '*.txt')[0] # SHOULD only return one file!
+        pw_algn_seq_fname = find_pipeline_output(args.consensus_path, fasta_fname_root, '.txt')
         res["pairwise_algn_name"] = os.path.basename(pw_algn_seq_fname)
         #sys.stderr.write("%s\n" % pw_algn_seq_fname)
 
