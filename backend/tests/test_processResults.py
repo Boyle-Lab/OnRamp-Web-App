@@ -100,5 +100,41 @@ class ZeroReadReferenceTest(unittest.TestCase):
         self.assertEqual(b["pairwise_algn_seq"], "")
 
 
+
+def run_script(ref, cons, bam):
+    proc = subprocess.run([sys.executable, SCRIPT, ref, cons, bam],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          universal_newlines=True)
+    return proc, ({r["input_fasta_name"]: r for r in json.loads(proc.stdout)}
+                  if proc.returncode == 0 else None)
+
+
+@unittest.skipIf(pysam is None, "pysam not installed")
+class PairwiseAlignmentParsingTest(unittest.TestCase):
+    def run_with_alignment(self, pairwise_txt):
+        with tempfile.TemporaryDirectory() as d:
+            ref, cons, bam = build_run(d)
+            with open(os.path.join(cons, "refA_consensus.txt"), "w") as f:
+                f.write(pairwise_txt)
+            proc, results = run_script(ref, cons, bam)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return results["refA"]
+
+    def test_ambiguity_codes_in_alignment(self):
+        # IUPAC codes (upper or lower case) used to raise KeyError: 'Y', 'h', ...
+        a = self.run_with_alignment(PAIRWISE_A.replace(
+            "refA               1 ACGTACGTACGT", "refA               1 ACGTACGTAYGh"))
+        # Ambiguity codes are kept, uncolored.
+        self.assertIn('</span>Y<span class="gNuc">G</span>h ', a["pairwise_algn_seq"])
+        self.assertEqual(a["pairwise_algn_stats"]["mismatch_count"], 1)
+
+    def test_sequence_name_with_parenthesis(self):
+        # A "(" in the name used to shift the split fields (KeyError: '1').
+        a = self.run_with_alignment(PAIRWISE_A.replace(
+            "refA               1 ACGT", "re(A               1 ACGT"))
+        self.assertNotIn("re(A", a["pairwise_algn_seq"])
+        self.assertIn("Seq 1", a["pairwise_algn_seq"])
+
+
 if __name__ == "__main__":
     unittest.main()
