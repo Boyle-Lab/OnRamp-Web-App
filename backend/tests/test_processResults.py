@@ -48,9 +48,9 @@ def build_run(d):
         f.write(">refA\n%s\n" % SEQ_A)
     with open(os.path.join(ref, "refB.fasta"), "w") as f:
         f.write(">refB\n%s\n" % SEQ_B)
-    with open(os.path.join(cons, "refA_consensus.fasta"), "w") as f:
-        f.write(">refA_consensus\n%s\n" % SEQ_A)
-    with open(os.path.join(cons, "refA_consensus.txt"), "w") as f:
+    with open(os.path.join(cons, "refA_0_consensus.fasta"), "w") as f:
+        f.write(">refA_0\n%s\n" % SEQ_A)
+    with open(os.path.join(cons, "refA_0.txt"), "w") as f:
         f.write(PAIRWISE_A)
 
     header = {"HD": {"VN": "1.6", "SO": "coordinate"},
@@ -89,7 +89,7 @@ class ZeroReadReferenceTest(unittest.TestCase):
         a = results["refA"]
         self.assertEqual(a["status"], "ok")
         self.assertEqual(a["sequencing_cov"], 5)
-        self.assertEqual(a["consensus_name"], "refA_consensus.fasta")
+        self.assertEqual(a["consensus_name"], "refA_0_consensus.fasta")
         self.assertEqual(a["pairwise_algn_stats"]["length"], 12)
         self.assertEqual(a["pairwise_algn_stats"]["mismatch_count"], 1)
 
@@ -114,7 +114,7 @@ class PairwiseAlignmentParsingTest(unittest.TestCase):
     def run_with_alignment(self, pairwise_txt):
         with tempfile.TemporaryDirectory() as d:
             ref, cons, bam = build_run(d)
-            with open(os.path.join(cons, "refA_consensus.txt"), "w") as f:
+            with open(os.path.join(cons, "refA_0.txt"), "w") as f:
                 f.write(pairwise_txt)
             proc, results = run_script(ref, cons, bam)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -134,6 +134,68 @@ class PairwiseAlignmentParsingTest(unittest.TestCase):
             "refA               1 ACGT", "re(A               1 ACGT"))
         self.assertNotIn("re(A", a["pairwise_algn_seq"])
         self.assertIn("Seq 1", a["pairwise_algn_seq"])
+
+
+
+def build_named_run(d, names):
+    """One reference per name, each with reads and pipeline output named the way
+    the pipeline names it: <name>_0_consensus.fasta and <name>_0.txt. Each
+    alignment gets a distinct length so tests can tell which file was used."""
+    ref = os.path.join(d, "refs")
+    cons = os.path.join(d, "consensus_sequences")
+    os.makedirs(ref)
+    os.makedirs(cons)
+    lengths = {}
+    for i, name in enumerate(names):
+        lengths[name] = 100 + i
+        with open(os.path.join(ref, name + ".fasta"), "w") as f:
+            f.write(">%s\n%s\n" % (name, SEQ_A))
+        with open(os.path.join(cons, name + "_0_consensus.fasta"), "w") as f:
+            f.write(">%s_0\n%s\n" % (name, SEQ_A))
+        with open(os.path.join(cons, name + "_0.txt"), "w") as f:
+            f.write(PAIRWISE_A.replace("# Length: 12", "# Length: %d" % lengths[name]))
+
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"},
+              "SQ": [{"SN": n, "LN": len(SEQ_A)} for n in names]}
+    bam = os.path.join(d, "filtered_alignment.bam")
+    with pysam.AlignmentFile(bam, "wb", header=header) as out:
+        for ref_id in range(len(names)):
+            for i in range(3):
+                a = pysam.AlignedSegment()
+                a.query_name = "r%d_%d" % (ref_id, i)
+                a.query_sequence = SEQ_A[:20]
+                a.flag = 0
+                a.reference_id = ref_id
+                a.reference_start = i
+                a.mapping_quality = 60
+                a.cigar = ((0, 20),)
+                a.query_qualities = pysam.qualitystring_to_array("I" * 20)
+                out.write(a)
+    pysam.index(bam)
+    return ref, cons, bam, lengths
+
+
+@unittest.skipIf(pysam is None, "pysam not installed")
+class OutputFileMatchingTest(unittest.TestCase):
+    def check_names(self, names):
+        with tempfile.TemporaryDirectory() as d:
+            ref, cons, bam, lengths = build_named_run(d, names)
+            proc, results = run_script(ref, cons, bam)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(set(results), set(names))
+        for name in names:
+            r = results[name]
+            self.assertEqual(r["consensus_name"], name + "_0_consensus.fasta")
+            self.assertEqual(r["pairwise_algn_name"], name + "_0.txt")
+            self.assertEqual(r["pairwise_algn_stats"]["length"], lengths[name])
+
+    def test_names_that_are_prefixes_of_each_other(self):
+        # glob(name + "*") matched both, and [0] could return the other one's files.
+        self.check_names(["pAB", "pAB304", "pAB3", "pXY1453", "pXY1453longerName"])
+
+    def test_glob_special_characters_in_names(self):
+        # "[...]" is a glob character class, so glob() found nothing (IndexError).
+        self.check_names(["ref[NotMade]", "ref*1", "ref?2"])
 
 
 if __name__ == "__main__":
