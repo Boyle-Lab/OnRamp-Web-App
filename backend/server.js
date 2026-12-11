@@ -152,26 +152,6 @@ router.delete('', (req, res) => {
     return;
 });
 
-// This method writes a json object to a local file.
-router.post('/writeJson', (req, res) => {
-    const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
-    const { fileName, index } = req.body;
-    if (index.length == 0) {
-	res.set('Content-Type', 'application/json');
-        res.status(400).json({ message: 'No content.' });
-	return;
-    }
-    fs.writeFile(fileName, JSON.stringify(index), (err) => {
-	console.error(new Date() + ': ' + err);
-	res.set('Content-Type', 'application/json');
-        res.status(500).json({ message: err });
-	return;
-    });
-    res.set('Content-Type', 'text/plain');
-    res.sendStatus(200);
-    return;
-});
-
 // This method is used to retrieve analysis results for display in IGV.
 router.get("/getResult", (req, res) => {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
