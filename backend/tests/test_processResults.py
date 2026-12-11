@@ -135,6 +135,19 @@ class PairwiseAlignmentParsingTest(unittest.TestCase):
         self.assertNotIn("re(A", a["pairwise_algn_seq"])
         self.assertIn("Seq 1", a["pairwise_algn_seq"])
 
+    def test_zero_length_alignment(self):
+        # mismatch_count / length used to raise ZeroDivisionError.
+        a = self.run_with_alignment(PAIRWISE_A.replace("# Length: 12", "# Length: 0"))
+        self.assertEqual(a["pairwise_algn_stats"]["length"], 0)
+        self.assertEqual(a["pairwise_algn_stats"]["mismatch_pct"], 0)
+
+    def test_empty_alignment_file(self):
+        # No "# Length" line at all (empty or truncated needle output).
+        a = self.run_with_alignment("")
+        self.assertEqual(a["pairwise_algn_stats"]["length"], 0)
+        self.assertEqual(a["pairwise_algn_stats"]["mismatch_pct"], 0)
+        self.assertEqual(a["pairwise_algn_seq"], "")
+
 
 
 def build_named_run(d, names):
