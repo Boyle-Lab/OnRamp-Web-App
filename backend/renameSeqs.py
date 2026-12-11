@@ -53,7 +53,9 @@ if __name__ == "__main__":
                     #sys.stderr.write("%s\n" % match.group(1))
                     new_name = os.path.splitext(os.path.basename(file_path))[0]
                     #sys.stderr.write("%s\n" % new_name)
-                    new_line = re.sub(match.group(1), new_name, line)
+                    # Replace only the name token after '>' (and keep the rest of the
+                    # line). The name is user text, so it must not be used as a regex.
+                    new_line = '>' + new_name + line[match.end(1):]
                     #sys.stderr.write("%s\n" % new_line)
                     new_fasta_str = new_fasta_str + new_line
                 else:
