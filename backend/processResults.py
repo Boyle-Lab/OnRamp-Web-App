@@ -78,6 +78,9 @@ if __name__ == "__main__":
     for fasta_file in glob(args.fasta_path + '/*'): # This only works because we know this directory only has input fastas!
         # Each record has a dictionary of associated values.
         res = {
+            # "ok", or "no_reads" when no filtered reads aligned to this reference
+            # (no consensus or pairwise alignment is produced for it).
+            "status": "ok",
             "input_fasta_name": "",
             "input_fasta_seq": "",
             "sequencing_cov": 0,
@@ -122,8 +125,14 @@ if __name__ == "__main__":
         else:
             res["input_fasta_name"] = fasta_fname
 
-        # Store the precomputed sequencing coverage.
-        res["sequencing_cov"] = seq_coverages[seqname]
+        # Store the precomputed sequencing coverage. A reference with no reads in the
+        # filtered alignment has no entry in seq_coverages and no consensus/alignment
+        # files: report it with zero coverage instead of failing the whole run.
+        res["sequencing_cov"] = seq_coverages.get(seqname, 0)
+        if res["sequencing_cov"] == 0:
+            res["status"] = "no_reads"
+            ret.append(res)
+            continue
 
         # Get the consensus sequence filename and sequence.
         #sys.stderr.write("%s\n" % (glob(args.consensus_path + '/' + fasta_fname_root + '*.fasta')));

@@ -1,0 +1,104 @@
+"""Regression tests for backend/processResults.py.
+
+Run from the repository root with a Python that has pysam (e.g. the medaka env):
+    python -m unittest discover -s backend/tests
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+try:
+    import pysam
+except ImportError:  # pragma: no cover
+    pysam = None
+
+SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      "processResults.py")
+
+SEQ_A = "ACGT" * 25
+SEQ_B = "TTGCA" * 20
+
+PAIRWISE_A = """########################################
+# 1: refA
+# 2: refA_consensus
+# Length: 12
+# Identity:      11/12 (91.7%)
+# Similarity:    11/12 (91.7%)
+# Gaps:           0/12 ( 0.0%)
+# Score: 50.0
+########################################
+
+refA               1 ACGTACGTACGT     12
+                     |||||||||||.
+refA_consens       1 ACGTACGTACGA     12
+
+"""
+
+
+def build_run(d):
+    """Two references; only refA has reads, consensus and pairwise alignment."""
+    ref = os.path.join(d, "refs")
+    cons = os.path.join(d, "consensus_sequences")
+    os.makedirs(ref)
+    os.makedirs(cons)
+    with open(os.path.join(ref, "refA.fasta"), "w") as f:
+        f.write(">refA\n%s\n" % SEQ_A)
+    with open(os.path.join(ref, "refB.fasta"), "w") as f:
+        f.write(">refB\n%s\n" % SEQ_B)
+    with open(os.path.join(cons, "refA_consensus.fasta"), "w") as f:
+        f.write(">refA_consensus\n%s\n" % SEQ_A)
+    with open(os.path.join(cons, "refA_consensus.txt"), "w") as f:
+        f.write(PAIRWISE_A)
+
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"},
+              "SQ": [{"SN": "refA", "LN": len(SEQ_A)},
+                     {"SN": "refB", "LN": len(SEQ_B)}]}
+    bam = os.path.join(d, "filtered_alignment.bam")
+    with pysam.AlignmentFile(bam, "wb", header=header) as out:
+        for i in range(5):
+            a = pysam.AlignedSegment()
+            a.query_name = "r%d" % i
+            a.query_sequence = SEQ_A[:20]
+            a.flag = 0
+            a.reference_id = 0
+            a.reference_start = i
+            a.mapping_quality = 60
+            a.cigar = ((0, 20),)
+            a.query_qualities = pysam.qualitystring_to_array("I" * 20)
+            out.write(a)
+    pysam.index(bam)
+    return ref, cons, bam
+
+
+@unittest.skipIf(pysam is None, "pysam not installed")
+class ZeroReadReferenceTest(unittest.TestCase):
+    def test_zero_read_reference_does_not_fail_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            ref, cons, bam = build_run(d)
+            proc = subprocess.run([sys.executable, SCRIPT, ref, cons, bam],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  universal_newlines=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            results = {r["input_fasta_name"]: r for r in json.loads(proc.stdout)}
+
+        self.assertEqual(set(results), {"refA", "refB"})
+
+        a = results["refA"]
+        self.assertEqual(a["status"], "ok")
+        self.assertEqual(a["sequencing_cov"], 5)
+        self.assertEqual(a["consensus_name"], "refA_consensus.fasta")
+        self.assertEqual(a["pairwise_algn_stats"]["length"], 12)
+        self.assertEqual(a["pairwise_algn_stats"]["mismatch_count"], 1)
+
+        b = results["refB"]
+        self.assertEqual(b["status"], "no_reads")
+        self.assertEqual(b["sequencing_cov"], 0)
+        self.assertEqual(b["consensus_seq"], "")
+        self.assertEqual(b["pairwise_algn_seq"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()
