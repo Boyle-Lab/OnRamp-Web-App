@@ -128,6 +128,16 @@ isPlainFileName = function(fileName) {
 	path.basename(fileName) === fileName;
 }
 
+// Results are read from /tmp/<serverId>, where serverId is a numeric run ID or one
+// of the bundled example folders.
+const EXAMPLE_SERVER_IDS = ['example_results', 'example_data'];
+isResultServerId = function(serverId) {
+    return isValidServerId(serverId) || EXAMPLE_SERVER_IDS.includes(serverId);
+}
+
+// Content types the client requests from /getResult.
+const RESULT_CONTENT_TYPES = ['application/octet-stream', 'text/plain'];
+
 // This is our user file delete method.
 router.delete('/delete', (req, res) => {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
@@ -217,15 +227,24 @@ router.get("/getResult", (req, res) => {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
     const { serverId, fileName, contentType, encodingType } = req.query;
     console.error(new Date() + ' (' + reqIp + '): ' + 'getResult ' + serverId + ' ' + fileName);
+    // Only read a file directly inside /tmp/<serverId>, and only as one of the
+    // content types and encodings the client uses.
+    if (!isResultServerId(serverId) || !isPlainFileName(fileName) ||
+	(contentType !== undefined && !RESULT_CONTENT_TYPES.includes(contentType)) ||
+	(encodingType !== undefined && encodingType !== 'utf8')) {
+	res.set('Content-Type', 'application/json');
+	res.status(400).json({ message: 'Invalid serverId, fileName, contentType or encodingType.' });
+	return;
+    }
     const filePath = '/tmp/' + serverId + '/' + fileName;
     fs.readFile(filePath, encodingType, (err, data) => {
         if (err) {
 	    console.error(new Date() + ': ' + err);
-	    res.set('Content-Type', contentType);
+	    res.set('Content-Type', 'application/json');
             res.status(400).json({ message: err });
 	    return;
         }
-	res.set('Content-Type', contentType);
+	res.set('Content-Type', contentType || 'application/octet-stream');
         res.status(200).send(data);
 	return;
     });
@@ -236,6 +255,12 @@ router.get("/downloadResults", (req, res) => {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
     const { serverId, fileName, } = req.query;
     console.error(new Date() + ' (' + reqIp + '): ' + 'downloadResults ' + serverId + ' ' + fileName);
+    // Only read a file directly inside /tmp/<serverId>.
+    if (!isResultServerId(serverId) || !isPlainFileName(fileName)) {
+	res.set('Content-Type', 'application/json');
+	res.status(400).json({ message: 'Invalid serverId or fileName.' });
+	return;
+    }
     const filePath = '/tmp/' + serverId + '/' + fileName;
     fs.readFile(filePath, null, (err, data) => {
         if (err) {
