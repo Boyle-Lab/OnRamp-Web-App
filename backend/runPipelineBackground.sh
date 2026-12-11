@@ -1,6 +1,9 @@
 #!/bin/bash
 
 # Run the bulk plasmid sequencing pipeline in the background and return the PID.
-python3 -u /usr/local/bulkPlasmidSeq/bulkPlasmidSeq.py $@ 1>>${@: -1}pipelineProcess.err 2>>${@: -1}pipelineProcess.err  &
+# The last argument is the output directory (with trailing slash).
+# All arguments are quoted: names may contain spaces and shell special characters.
+out_dir="${@: -1}"
+python3 -u /usr/local/bulkPlasmidSeq/bulkPlasmidSeq.py "$@" 1>>"${out_dir}pipelineProcess.err" 2>>"${out_dir}pipelineProcess.err"  &
 echo $!
 exit
