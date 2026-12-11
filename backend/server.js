@@ -645,7 +645,9 @@ runProcessResults = function(refPath, outPath) {
 		console.error(new Date() + ': ' + err);
 		const keyErr = err.stack.match(/(KeyError:\s+\S+)/);
 		if (keyErr &&  keyErr.length > 0) {
-		    err = 'Error: One or more reference sequences was not found in the alignment! Did you forget to supply restriction enzyme(s) for any duplicated reference sequence files? ' + keyErr[0];
+		    // References with no aligned reads are now reported per reference by
+		    // processResults.py (status "no_reads"), so a KeyError here is unexpected.
+		    err = 'Error: Results processing failed on an unexpected value in the pipeline output. Please contact us and include your session name. ' + keyErr[0];
 		}
 		reject(err);
 	    } else {

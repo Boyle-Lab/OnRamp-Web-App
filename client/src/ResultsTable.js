@@ -54,6 +54,8 @@ function ResultsTable(props) {
 	    return('poor')
 	}
     }
+    const hasNoReads = (row) => row.status === 'no_reads';
+    const noReadNames = rows.filter(hasNoReads).map(row => row.input_fasta_name);
     return (
 	    <div>
 	    <p className='leftAlignedBold'>
@@ -65,6 +67,16 @@ function ResultsTable(props) {
 	    <span className='fair'>Fair</span>&nbsp;&nbsp;&nbsp;
 	    <span className='poor'>Poor</span>
 	    </p>
+	    {noReadNames.length > 0 &&
+	     <p className='leftAlignedBold'>
+	     <span className='poor'>
+	     Warning: no reads aligned to {noReadNames.length === 1 ? 'this reference' : 'these references'} after
+	     filtering, so no consensus sequence or alignment was produced: {noReadNames.join(', ')}.
+	     If you supplied several near-identical reference sequences, supplying restriction
+	     enzyme(s) for them may help.
+	     </span>
+	     </p>
+	    }
 	    <Paper className={classes.root}>
 	    <Table className={classes.table}>
             <TableHead>
@@ -88,6 +100,12 @@ function ResultsTable(props) {
 		        </form>
 		    </TableCell>
 		    <TableCell key="2" align="left">
+		        {hasNoReads(row) ?
+		        <span className='poor'>
+		        No reads aligned to this reference.<br/>
+		        Sequencing Depth: 0
+		        </span>
+		        :
 		        <span className={checkQuality(row.pairwise_algn_stats.gaps_str,
                                                       row.pairwise_algn_stats.mismatch_count,
                                                       row.sequencing_cov,
@@ -100,7 +118,11 @@ function ResultsTable(props) {
 		    Mismatches: {row.pairwise_algn_stats.mismatch_count} ({row.pairwise_algn_stats.mismatch_pct.toFixed(1)}%)<br/>
 		        Sequencing Depth: {row.sequencing_cov}
 		        </span>
+		        }
 		    </TableCell>
+		    {hasNoReads(row) ?
+		    <TableCell key="3" align="left">No consensus (no reads)</TableCell>
+		    :
 		    <TableCell key="3" align="left">
 		        {row.consensus_name}
 		        <form onSubmit={handleInfoClick}>
@@ -111,6 +133,10 @@ function ResultsTable(props) {
 		        </Tooltip>
                         </form>
 		    </TableCell>
+		    }
+		    {hasNoReads(row) ?
+		    <TableCell key="4" align="left">No alignment (no reads)</TableCell>
+		    :
 		    <TableCell key="4" align="left">
 		        {row.pairwise_algn_name}<br/>
 		        Identity: {row.pairwise_algn_stats.identity_str}/{row.pairwise_algn_stats.length} ({row.pairwise_algn_stats.identity_pct}%)<br/>
@@ -125,6 +151,7 @@ function ResultsTable(props) {
 		        </Tooltip>
                         </form>
 		    </TableCell>
+		    }
 		    {/*<TableCell key="5" align="left">{""}</TableCell>*/ /* This cell reserved for IGV links */}
 		    </TableRow>
             ))}
