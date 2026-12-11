@@ -152,24 +152,6 @@ router.delete('', (req, res) => {
     return;
 });
 
-// Retrieve a local file from the given path.
-router.post("/getFile", (req, res) => {
-    const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
-    const { fileName, contentType, encodingType } = req.body;
-    console.error(new Date() + ' (' + reqIp + '): ' + 'getFile fileName: ' + fileName);
-    fs.readFile(fileName, encodingType, (err, data) => {
-        if (err) {
-	    console.error(new Date() + ': ' + err);
-	    res.set('Content-Type', 'application/json');
-            res.json({ success: false, error: err });
-	    return;
-        }
-	res.set('Content-Type', contentType);
-        res.status(200).json({ success: true, data: data });
-	return;
-    });
-});
-
 // This method writes a json object to a local file.
 router.post('/writeJson', (req, res) => {
     const reqIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
