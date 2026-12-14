@@ -43,20 +43,20 @@ RUN cd /usr/local && ls -alth
 RUN cd /home/node && git clone https://github.com/Boyle-Lab/bulk_plasmid_seq_web.git
 
 # Copy example data archives and decompress into the /tmp folder
-COPY example_data/*.tar.gz /tmp/
+RUN cp /home/node/bulk_plasmid_seq_web/example_data/*.tar.gz /tmp/
 RUN cd /tmp && tar -xz --no-same-permissions --no-same-owner -f example_results.tar.gz && mkdir -pv /tmp/example_data && mv example_data.tar.gz example_data/
 RUN cd /tmp && ls -alth
 
 # Copy server health check script to /usr/local/bin
-COPY server_health_check.sh /usr/local/bin/
+RUN cp /home/node/bulk_plasmid_seq_web/server_health_check.sh /usr/local/bin/
 
 # Run the configure.sh script to finish provisioning the container.
-COPY configure.sh /root/configure.sh
+RUN cp /home/node/bulk_plasmid_seq_web/configure.sh /root/configure.sh
 RUN cd /root && bash configure.sh
 
 # The container should run npm start from the root directory of the app wihtin the medaka conda env.
 # These commands are in bootstrap_server.sh
-COPY bootstrap_server.sh /usr/local/bin/
+RUN cp /home/node/bulk_plasmid_seq_web/bootstrap_server.sh /usr/local/bin/
 # For the development server, uncomment the line below:
 #CMD bash
 # For production, use the line below instead:
