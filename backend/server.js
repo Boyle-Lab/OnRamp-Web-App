@@ -130,6 +130,32 @@ router.post('/checkformat', (req, res) => {
     return;
 });
 
+// True if process pid exists and has not exited. process.kill(pid, 0) also
+// succeeds for a process that has exited but has not been reaped by its parent
+// (a zombie, shown as <defunct> by ps). The pipeline scripts background their
+// work and exit, so the work is reaped by the container's PID 1, which may never
+// do it; so also read the process state from /proc and count a zombie as finished.
+isProcessRunning = function(pid) {
+    const n = Number(pid);
+    if (!Number.isSafeInteger(n) || n <= 0) {
+	return false;
+    }
+    try {
+	process.kill(n, 0);
+    } catch (err) {
+	return false;
+    }
+    try {
+	// Format: "pid (comm) state ...". comm may contain spaces and parentheses.
+	const stat = fs.readFileSync('/proc/' + n + '/stat', 'utf8');
+	const state = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0];
+	return state !== 'Z' && state !== 'X';
+    } catch (err) {
+	// No /proc entry (process just exited, or no /proc on this system).
+	return !fs.existsSync('/proc');
+    }
+}
+
 // Server IDs are random numbers (see StartRunWrapper.js); they name folders in /tmp.
 isValidServerId = function(serverId) {
     // Query strings send the ID as a string; JSON request bodies send it as a number.
@@ -364,14 +390,13 @@ router.post('/checkDownloadPrepJob', (req, res) => {
     }
 
     // Check for the PID of the pipeline process.
-    try {
-        process.kill(serverPID, 0);
+    if (isProcessRunning(serverPID)) {
         // If we've gotten this far, the process is still running.
         // Resolve the request accordingly.
 	res.set('Content-Type', 'application/json');
         res.status(200).json({ pipelineStatus: "running" });
 	return;
-    } catch(err) {
+    } else {
         // Process is not running. See if we have results or an error.
         checkDownloadFile(reqIp, res, serverId, fileName);
 	return;
@@ -453,12 +478,11 @@ router.post('/checkJob', (req, res) => {
     }
 
     // Check for the PID of the pipeline process.
-    try {
-	process.kill(serverPID, 0);
+    if (isProcessRunning(serverPID)) {
 	// If we've gotten this far, the process is still running.
 	// Resolve the request accordingly.
 	res.status(200).json({ pipelineStatus: "running" });	
-    } catch(err) {
+    } else {
 	// Process is not running. See if we have results or an error.
 	checkOutput(reqIp, res, refServerId, resServerId);
 	//res.status(200).json({ pipelineStatus: "completed" });
