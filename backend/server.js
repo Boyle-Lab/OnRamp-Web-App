@@ -132,6 +132,10 @@ router.post('/checkformat', (req, res) => {
 
 // Server IDs are random numbers (see StartRunWrapper.js); they name folders in /tmp.
 isValidServerId = function(serverId) {
+    // Query strings send the ID as a string; JSON request bodies send it as a number.
+    if (typeof serverId === 'number') {
+	return Number.isSafeInteger(serverId) && serverId >= 0;
+    }
     return typeof serverId === 'string' && /^[0-9]+$/.test(serverId);
 }
 
