@@ -42,17 +42,21 @@ mamba create -q -y -n medaka -c conda-forge -c bioconda medaka nanofilt pyyaml p
 conda activate medaka
 
 # Set up cron job to delete tmp folders older than 24 hours.
+# The example folders (/tmp/example_results, example_references, example_data) are
+# never deleted: they are only created when the image is built. -mindepth 1 keeps
+# /tmp itself out of the match; without it, "rm -rf /tmp/" emptied /tmp whenever
+# nothing had been added to it for 24 hours. (Touching the example folders in a
+# separate job at the same minute did not protect them: cron starts both together.)
 CRON_FILE="/var/spool/cron/crontabs/root"
 if [ ! -f $CRON_FILE ]; then
     echo "cron file for root does not exist, creating..."
     touch $CRON_FILE
     /usr/bin/crontab $CRON_FILE
 fi
-grep -qi "find /tmp/ -maxdepth 1 -mmin +1440 -exec rm -rf" $CRON_FILE
+grep -qi "find /tmp/ -mindepth 1 -maxdepth 1 -mmin +1440 ! -name 'example_\*'" $CRON_FILE
 if [ $? != 0 ]; then
     echo "Updating cron jobs for cleaning temporary files..."
-    echo "0 0 * * * touch /tmp/example_results/ /tmp/example_references/ /tmp/example_data/ \;" >> $CRON_FILE
-    echo "0 0 * * * find /tmp/ -maxdepth 1 -mmin +1440 -exec rm -rf {} \;" >> $CRON_FILE
+    echo "0 0 * * * find /tmp/ -mindepth 1 -maxdepth 1 -mmin +1440 ! -name 'example_*' -exec rm -rf {} \;" >> $CRON_FILE
     echo "Updating cron job for server health checks..."
     echo "0 * * * * server_health_check.sh;" >> $CRON_FILE
 fi
