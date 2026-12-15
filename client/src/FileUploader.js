@@ -84,7 +84,7 @@ const FileUploader = ({ onFilesChange, files, dest, serverId, allowedTypes, upda
 
     /* This listener watches for anomolies related to uploaded files. Inlcudes:
        1) Duplicate files (renamed by appending _1, _2, ...)
-       2) Space-containg filenames renames (spaces replaced by _)
+       2) Filenames with spaces or shell-special characters renamed (replaced by _)
        3) Files with extensions that don't match the format (fast5 with fastq extension, e.g.)
        More to come???
     */
@@ -125,7 +125,8 @@ const FileUploader = ({ onFilesChange, files, dest, serverId, allowedTypes, upda
 	    }
 	    
 	    
-	    // Check for spaces in file names. These will choke medaka.
+	    // Check for spaces and shell-special characters in file names. These
+	    // break the analysis pipeline (see checkForSpaces).
             let sf = checkForSpaces(pond);
             if (Object.keys(sf).length > 0) {
                 updateParentState("renamedFiles", sf);
@@ -276,14 +277,19 @@ function renameFile(file, name) {
 };
 
 function checkForSpaces(pond) {
-    // Check for spaces in file names and replace with _ chars.
+    // Check for spaces and shell-special characters in file names and replace
+    // them with _ chars. Reference file names become sequence names, and the
+    // analysis pipeline runs needle through an unquoted shell command built from
+    // them: with ; & | < > $ ` the command is cut short and needle stops with
+    // "Input sequence: Error: Unable to get reply from user"; ( ) ' " \ cause
+    // shell syntax errors.
     const filenames = getFilenames(pond.current._pond);
     const files = pond.current._pond.getFiles();
-    
+
     let _filenames = filenames;
     const renamedFiles = {};
-    
-    const re = / /g;
+
+    const re = /[\s;&|<>$`()'"\\]/g;
     let foundSpaces = false;
     filenames.forEach( (file, index) => {
 	_filenames[index] = file.replace(re, '_');
