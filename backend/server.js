@@ -1005,25 +1005,16 @@ checkOutput = async function(reqIp, res, refServerId, resServerId, resData) {
     const refPath = '/tmp/' + refServerId + '/';
     const resPath = '/tmp/' + resServerId + '/';
 
-    // Check for error output.
-    // TO-DO: Check for error content that would obviate the specific check for
-    // filtered_alignment.bam.
-    let data = undefined;  // parseErrors will return false if this stays undefined.
+    // Check for error output. The pipeline always creates pipelineProcess.err
+    // (an empty file reads as ""), so failing to read it is itself an error.
+    let data;
     try {
 	data = await fsPromises.readFile(resPath + 'pipelineProcess.err', "utf8");
     } catch (err) {
-	// The file could not be read for some reason. This could
-        // mean it's absent or empty. Empty is fine. Absent is not
-        // fine, since the file should always be created.
-	fs.access(resPath + 'pipelineProcess.err', fs.constants.F_OK, (err) => {
-	    if (err) {
-		// File is not found/not readable
-                res.set('Content-Type', 'application/json');
-                res.status(500).json({ message: 'pipelineProcess.err does not exist or could not be read.' });
-                return;
-	    }
-	    // File was there but empty. Do nothing.
-	});
+	console.error(new Date() + ' (' + reqIp + '): checkOutput: cannot read ' + resPath + 'pipelineProcess.err: ' + err);
+	res.set('Content-Type', 'application/json');
+	res.status(500).json({ pipelineStatus: "error", message: 'pipelineProcess.err does not exist or could not be read.' });
+	return;
     }
     // We need to look at the file content to determine if any actual
     // errors were encountered (since some processes write progress
@@ -1032,23 +1023,25 @@ checkOutput = async function(reqIp, res, refServerId, resServerId, resData) {
     if (errorExists) {
 	return;
     }
-    processOutput(reqIp, res, refPath, resPath, resData);
-    return;
 
-    // Check for the final BAM alignment. If this is present, the analysis
-    // completed successfully and we can process and return results.
-    fs.access(resPath + 'filtered_alignment.bam', fs.constants.F_OK, (err) => {
-	if (err) {
-	    // No BAM found. There was an error.
-	    // Process any stored error output and return it along with the json
-	    processError(reqIp, res, resPath);
-	    return;
-	} else {
-	    // All is well! Process the output and return results.
-	    processOutput(reqIp, res, refPath, resPath, resData);
-	    return;
-	}
-    });
+    // No recognized error output. The final alignment must still exist before
+    // results are processed: a pipeline that stops early without matching any
+    // error pattern leaves no filtered_alignment.bam, and processResults.py then
+    // failed with a raw "Failed to open file" error.
+    try {
+	await fsPromises.access(resPath + 'filtered_alignment.bam');
+    } catch (err) {
+	const lines = data.trim().split('\n');
+	console.error(new Date() + ' (' + reqIp + '): checkOutput: no filtered_alignment.bam in ' + resPath +
+		      '; last pipeline output line: ' + lines[lines.length - 1].slice(0, 200));
+	res.set('Content-Type', 'application/json');
+	res.status(500).json({ pipelineStatus: "error",
+			       message: 'Job failed: the analysis pipeline stopped before producing an alignment, ' +
+			       'so there are no results to show. Please check your read and reference files ' +
+			       'and try again, or contact us if this keeps happening.' });
+	return;
+    }
+    processOutput(reqIp, res, refPath, resPath, resData);
 }
 
 // Process results for a completed job.
