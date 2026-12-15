@@ -74,7 +74,7 @@ class App extends Component {
 	const cookies =  _cookies.getAll();
 	if (Object.keys(cookies).length == 0) {
 	    this.setState({ 'showAcceptCookiesDialog': true });
-	} else {
+	} else if (Object.keys(this.getSessionCookies()).length > 0) {
 	    this.setState({ 'enableSessionsButton': true });
 	}
 	//console.log(host, apiHost);
@@ -103,19 +103,30 @@ class App extends Component {
     setCookie = (data) => {
 	if (this.state.useCookies) {
 	    const session_key = Math.floor(1000000000 + Math.random() * 9000000000);
-	    let cookie_str = "{";
-	    Object.keys(data).forEach( (key, index) => {
-		cookie_str = cookie_str + '"' +  key + '":"' + data[key] + '"';
-		if (index !== Object.keys(data).length-1) {
-		    cookie_str = cookie_str + ',';
-		}
-	    });
-	    cookie_str = cookie_str + '}';
-	     _cookies.set(session_key, cookie_str, { 'maxAge': 86400 });
+	    // JSON.stringify escapes quotes and backslashes in values such as the
+	    // session name; building the string by hand made such cookies unreadable.
+	    _cookies.set(session_key, JSON.stringify(data), { 'maxAge': 86400 });
 	    //const cookies = _cookies.getAll();
 	    //console.log(cookies);
 	    this.setState({ enableSessionsButton: true });
 	}
+    }
+
+    // Saved sessions: cookies set by setCookie, keyed by a numeric session key, whose
+    // value is an object with the run's server IDs. Other cookies on the site (e.g.
+    // Google Analytics "_ga" cookies) and unreadable ones are left out: offering them
+    // as sessions sent /processCachedData requests with every field undefined.
+    getSessionCookies = () => {
+	const cookies = _cookies.getAll();
+	const sessions = {};
+	Object.keys(cookies).forEach( (key) => {
+	    const value = cookies[key];
+	    if (/^[0-9]+$/.test(key) && value && typeof value === 'object' &&
+		value.resServerId && value.refServerId) {
+		sessions[key] = value;
+	    }
+	});
+	return sessions;
     }
 
     // Reset cookies.
@@ -135,8 +146,8 @@ class App extends Component {
     // Handle responses regarding cached data.
     handleCachedClick = (data) => {
 	this._updateStateSettings(data);
-	if (data.useCached) {
-	    const cookie = _cookies.get(data.useCached);
+	const cookie = data.useCached ? this.getSessionCookies()[data.useCached] : undefined;
+	if (cookie) {
 	    this.getCachedResults(cookie.resServerId, cookie.refServerId, cookie.refFile, cookie.name);
 	    // Send an event to Google Analytics.
 	    gtag('event', 'load_cached_results', {
@@ -237,7 +248,7 @@ class App extends Component {
                     open={this.state.showCachedDialog}
 	            handleResponse={this.handleCachedClick}
 	            _cookies={_cookies}
-	            cookies={_cookies.getAll()}
+	            cookies={this.getSessionCookies()}
                 />
 		<GenericDialog
 	            name={"How to Get Help"}
