@@ -51,7 +51,10 @@ let corsOptions = {
 app.use(cors(corsOptions))
 
 // Enable file uploads
-app.use(fileUpload());
+// Browsers send file names as UTF-8. busboy 1.x (used by express-fileupload 1.4+)
+// reads them as Latin-1 by default, so a file named "α.fasta" was saved as
+// "Î±.fasta" and the client could not find it again by its real name.
+app.use(fileUpload({ defParamCharset: 'utf8' }));
 
 // This is our file upload method.
 router.post('/upload', (req, res) => {
