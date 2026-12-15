@@ -214,7 +214,11 @@ router.delete('/delete', (req, res) => {
 	_filePath = _filePath + '/' + fileName;
     }
     fs.stat(_filePath, (err, stats) => {
-	if (err) {
+	if (err && err.code === 'ENOENT') {
+	    // Already gone: removed earlier, or never stored (e.g. the client renamed
+	    // the file and removed the original). Nothing to delete; not an error.
+	    console.error(new Date() + ': delete: nothing to delete, already gone');
+	} else if (err) {
 	    console.error(new Date() + ': ' + err);
 	} else {
 	    fs.remove(_filePath, (err) => {
