@@ -40,7 +40,7 @@ const FileUploader = ({ onFilesChange, files, dest, serverId, allowedTypes, upda
     // the file resides, since all files within a given pond are
     // stored in a common directory in our implementation.
     React.useEffect(() => {
-	pond.current._pond.on('removefile', (error, file) => {
+	return listen(pond.current._pond, 'removefile', (error, file) => {
 	    axios.delete(apiHost + '/delete',
                          {
 			     params: {
@@ -65,7 +65,7 @@ const FileUploader = ({ onFilesChange, files, dest, serverId, allowedTypes, upda
     const loadDest = dest + 'Loaded';
     React.useEffect(() => {
 	// Disable the submit button on file init.
-	pond.current._pond.on('initfile', (file, error) => {
+	return listen(pond.current._pond, 'initfile', (file, error) => {
 	    if (error) {
 		console.log(error);
 	    }
@@ -74,7 +74,7 @@ const FileUploader = ({ onFilesChange, files, dest, serverId, allowedTypes, upda
     });
     React.useEffect(() => {
 	// Enable the submit button once the file is processed.
-	pond.current._pond.on('processfiles', (error) => {
+	return listen(pond.current._pond, 'processfiles', (error) => {
 	    if (error) {
 		console.log(error);
 	    }
@@ -89,7 +89,7 @@ const FileUploader = ({ onFilesChange, files, dest, serverId, allowedTypes, upda
        More to come???
     */
     React.useEffect(() => {
-        pond.current._pond.on('processfile', (error, file) => {	    
+        return listen(pond.current._pond, 'processfile', (error, file) => {	    
             if (error) {
 		// Here is where we will watch for generic file processing errors.
 		// We can follow up with various actions to diagnose the problem,
@@ -165,6 +165,15 @@ const FileUploader = ({ onFilesChange, files, dest, serverId, allowedTypes, upda
             />
 	</div>
     );
+}
+
+// Subscribe handler to a FilePond event and return a function that unsubscribes it.
+// Returned from useEffect, so the listener added on each render replaces the one
+// from the previous render instead of adding to it. Without this, every render
+// added another copy, and one removed file sent several /delete requests.
+function listen(pond, event, handler) {
+    pond.on(event, handler);
+    return () => pond.off(event, handler);
 }
 
 function getFilenames(pond) {
