@@ -885,9 +885,24 @@ runAnalysis = async function(req, res) {
     cmdArgs.push(options.mode);
     runParams["mode"] = options.mode;
 
-    // Read file/directory is next
+    // Read file/directory is next. The pipeline reads its input with
+    // "cat <dir>/*.fastq", so reads uploaded as .fq (or .fq.gz) were left out,
+    // and a run with only .fq reads failed with no alignment. Give it a folder
+    // of links named reads_<n>.fastq, one per read file of this run, in the
+    // output folder. The uploads stay as they are; the links take no space.
+    const readLinkPath = outPath + 'reads/';
+    try {
+	await fs.mkdir(readLinkPath);
+	for (let i = 0; i < _readFiles.length; i++) {
+	    await fs.symlink(readPath + _readFiles[i], readLinkPath + 'reads_' + (i + 1) + '.fastq');
+	}
+    } catch(err) {
+	console.error(new Date() + ': Could not link read files into ' + readLinkPath + ': ' + err);
+	res.status(500).json({ message: 'Could not prepare the read files for the run.' });
+	return;
+    }
     cmdArgs.push('-i');
-    cmdArgs.push(readPath);
+    cmdArgs.push(readLinkPath);
     runParams["sequencingReadFiles"] = readFiles;
 
     // Ref file/directory is next.
