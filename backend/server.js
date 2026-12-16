@@ -289,18 +289,59 @@ router.get("/downloadResults", (req, res) => {
     }
     const filePath = '/tmp/' + serverId + '/' + fileName;
     fs.readFile(filePath, null, (err, data) => {
+        if (err && err.code === 'ENOENT') {
+	    // Download folders are deleted once sent (see below), so a browser that
+	    // retries the download, or a saved link, ends up here.
+	    console.error(new Date() + ' (' + reqIp + '): downloadResults: no such file (expired or already downloaded): ' + filePath);
+	    res.set('Content-Type', 'text/html; charset=utf-8');
+	    res.status(404).send(DOWNLOAD_EXPIRED_PAGE);
+	    return;
+        }
         if (err) {
 	    console.error(new Date() + ': ' + err);
 	    res.set('Content-Type', 'application/json');
-            res.status(400).json({ message: err });
+            res.status(500).json({ message: 'Could not read the download file.' });
 	    return;
         }
+	// A results tarball made by /prepareResults lives alone in its own folder
+	// (with tar's logs) and is used for this one download: delete the folder
+	// once the whole file has been sent. An interrupted send ("close" without
+	// "finish") leaves it for the nightly /tmp cleanup. Other files served here,
+	// such as /tmp/example_data/example_data.tar.gz, are never deleted.
+	if (isValidServerId(serverId) && DOWNLOAD_TARBALL_RE.test(fileName)) {
+	    res.on('finish', () => {
+		fs.remove('/tmp/' + serverId, (err) => {
+		    if (err) {
+			console.error(new Date() + ': downloadResults: could not delete /tmp/' + serverId + ': ' + err);
+		    }
+		});
+	    });
+	}
 	res.set({'Content-Type': 'application/x-gtar',
 		 'Content-Disposition': 'attachment; filename=' + fileName});
         res.status(200).send(data);
 	return;
     });
 });
+
+// File names of results tarballs made by /prepareResults (the session name is
+// reduced to [A-Za-z0-9._-] there).
+const DOWNLOAD_TARBALL_RE = /^OnRamp-Results-for_[A-Za-z0-9._-]*\.tar\.gz$/;
+
+// Shown when a download link is used again after its file was deleted.
+const DOWNLOAD_EXPIRED_PAGE = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>OnRamp: download no longer available</title></head>
+<body style="font-family: sans-serif; max-width: 40em; margin: 3em auto; line-height: 1.5;">
+<h1 style="font-size: 1.4em;">This download is no longer available</h1>
+<p>Each results download is prepared for one use and removed from the server once it has been sent.
+If your download did not finish, or you need the file again, go back to
+<a href="/">OnRamp</a> and click Download on your results page to prepare a new one.</p>
+<p>Results stay on the server for at least 24 hours after a run. To reopen them, use
+the saved sessions on the OnRamp home page.</p>
+</body>
+</html>
+`;
 
 // This method retrieves analysis results for download by the user.
 router.post("/prepareResults", (req, res) => {
